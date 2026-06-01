@@ -6,27 +6,33 @@ const openai = new OpenAI({
   baseURL: 'https://openrouter.ai/api/v1',
   apiKey: process.env.OPENROUTER_API_KEY,
   defaultHeaders: {
-    'HTTP-Referer': 'http://localhost:3000', // Change to your actual site URL later
+    'HTTP-Referer': process.env.SITE_URL || 'http://localhost:3000',
     'X-Title': 'Smart Culinary Assistant',
   },
 });
 
+const SYSTEM_PROMPT = `You are a friendly and knowledgeable culinary assistant.
+Your expertise covers recipes, cooking techniques, ingredient substitutions, meal planning, and food science.
+Always provide practical, clear advice. When giving recipes, structure them with ingredients and steps.
+Keep responses helpful and concise.`;
+
 router.post('/', async (req, res) => {
   try {
-    const { message } = req.body;
+    const { message, history } = req.body;
 
     if (!message) {
       return res.status(400).json({ error: 'Message is required' });
     }
 
+    const conversationMessages = [
+      { role: 'system', content: SYSTEM_PROMPT },
+      ...(Array.isArray(history) ? history : []),
+      { role: 'user', content: message },
+    ];
+
     const completion = await openai.chat.completions.create({
-      model: 'google/gemini-2.0-flash-exp:free', // Free model
-      messages: [
-        {
-          role: 'user',
-          content: `You are a cooking assistant. Help with recipes, ingredients, and cooking tips. Keep responses concise and practical. User query: ${message}`
-        }
-      ],
+      model: 'google/gemini-2.0-flash-exp:free',
+      messages: conversationMessages,
       max_tokens: 1000,
     });
 
@@ -34,8 +40,8 @@ router.post('/', async (req, res) => {
     res.json({ response: aiResponse });
 
   } catch (error) {
-    console.error('OpenRouter API error:', error);
-    res.status(500).json({ error: 'Failed to get AI response' });
+    console.error('OpenRouter API error:', error.message);
+    res.status(500).json({ error: 'Failed to get AI response. Please try again.' });
   }
 });
 

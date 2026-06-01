@@ -1,85 +1,140 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import axios from 'axios';
 import './App.css';
 
+const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || 'https://projectsev1b.vercel.app';
+
+function formatText(text) {
+  if (!text) return '';
+  let html = text
+    .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.*?)\*/g, '<em>$1</em>')
+    .replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
+    .replace(/\n/g, '<br />');
+  return html;
+}
+
+function Message({ role, content }) {
+  const isUser = role === 'user';
+  return (
+    <div className={`message ${isUser ? 'message--user' : 'message--assistant'}`}>
+      <div className="message__avatar">{isUser ? '🧑' : '👨‍🍳'}</div>
+      <div className="message__bubble">
+        {isUser ? (
+          <p>{content}</p>
+        ) : (
+          <div dangerouslySetInnerHTML={{ __html: formatText(content) }} />
+        )}
+      </div>
+    </div>
+  );
+}
+
 function App() {
-  const [message, setMessage] = useState('');
-  const [response, setResponse] = useState('');
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const bottomRef = useRef(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    const userMessage = input.trim();
+    if (!userMessage || loading) return;
+
+    const updatedMessages = [...messages, { role: 'user', content: userMessage }];
+    setMessages(updatedMessages);
+    setInput('');
     setLoading(true);
-    
+    setError('');
+
     try {
-      const res = await axios.post('https://projectsev1b.vercel.app/api/chat', {
-        message: message
+      const history = updatedMessages
+        .slice(0, -1)
+        .map(({ role, content }) => ({ role, content }));
+
+      const res = await axios.post(`${BACKEND_URL}/api/chat`, {
+        message: userMessage,
+        history,
       });
-      setResponse(res.data.response);
-    } catch (error) {
-      console.error('Error:', error);
-      setResponse('Failed to get response from server');
+
+      setMessages([...updatedMessages, { role: 'assistant', content: res.data.response }]);
+    } catch (err) {
+      const msg = err.response?.data?.error || 'Failed to reach the server. Please try again.';
+      setError(msg);
+      setMessages(updatedMessages);
+    } finally {
+      setLoading(false);
     }
-    
-    setLoading(false);
   };
 
-  // Function to format the AI response with proper HTML
-  const formatResponse = (text) => {
-    if (!text) return '';
-    
-    // Convert **bold** to <strong>
-    let formattedText = text.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-    
-    // Convert *italic* to <em>
-    formattedText = formattedText.replace(/\*(.*?)\*/g, '<em>$1</em>');
-    
-    // Convert numbered lists
-    formattedText = formattedText.replace(/(\d+\.\s.*)/g, '<li>$1</li>');
-    
-    // Convert YouTube links to clickable links
-    formattedText = formattedText.replace(/(https?:\/\/[^\s]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">Watch Video</a>');
-    
-    // Add line breaks for better readability
-    formattedText = formattedText.replace(/\n/g, '<br />');
-    
-    return { __html: formattedText };
+  const handleKeyDown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      handleSubmit(e);
+    }
   };
 
   return (
-    <div className="App">
+    <div className="app">
       <header className="app-header">
         <h1>🍳 Smart Cooking Assistant</h1>
         <p>Your personal AI chef for recipes and cooking tips</p>
       </header>
-      
-      <form onSubmit={handleSubmit} className="chat-form">
-        <div className="input-group">
-          <input
-            type="text"
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            placeholder="What ingredients do you have? Ask me anything about cooking..."
-            disabled={loading}
-            className="message-input"
-          />
-          <button type="submit" disabled={loading || !message.trim()} className="submit-btn">
-            {loading ? '👨‍🍳 Cooking...' : 'Ask Chef'}
-          </button>
-        </div>
-      </form>
 
-      {response && (
-        <div className="response-container">
-          <div className="response-header">
-            <h3>👨‍🍳 Chef's Recommendation</h3>
+      <main className="chat-window">
+        {messages.length === 0 && (
+          <div className="chat-empty">
+            <p>Ask me anything about cooking — recipes, ingredient swaps, techniques, meal ideas...</p>
+            <div className="suggestions">
+              {[
+                'What can I make with chicken and spinach?',
+                'How do I make pasta from scratch?',
+                'What is a substitute for buttermilk?',
+              ].map((s) => (
+                <button key={s} className="suggestion-btn" onClick={() => setInput(s)}>
+                  {s}
+                </button>
+              ))}
+            </div>
           </div>
-          <div 
-            className="response-content"
-            dangerouslySetInnerHTML={formatResponse(response)}
-          />
-        </div>
-      )}
+        )}
+
+        {messages.map((msg, i) => (
+          <Message key={i} role={msg.role} content={msg.content} />
+        ))}
+
+        {loading && (
+          <div className="message message--assistant">
+            <div className="message__avatar">👨‍🍳</div>
+            <div className="message__bubble message__bubble--loading">
+              <span /><span /><span />
+            </div>
+          </div>
+        )}
+
+        {error && <div className="chat-error">{error}</div>}
+
+        <div ref={bottomRef} />
+      </main>
+
+      <form className="chat-form" onSubmit={handleSubmit}>
+        <textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={handleKeyDown}
+          placeholder="Ask something about cooking... (Enter to send)"
+          disabled={loading}
+          className="chat-input"
+          rows={2}
+        />
+        <button type="submit" disabled={loading || !input.trim()} className="send-btn">
+          {loading ? '...' : 'Send'}
+        </button>
+      </form>
     </div>
   );
 }
